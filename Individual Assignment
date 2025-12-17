@@ -1,0 +1,138 @@
+import pandas as pd
+import numpy as np
+import seaborn as sns
+import matplotlib.pyplot as plt
+from scipy.stats import pearsonr
+
+# Data loading and initial inspection
+df = pd.read_csv("/content/drive/MyDrive/palm_tree_rent_prediction_oman.csv")
+print("Dataset Dimensions:", df.shape)
+print("\nFeature Summary:")
+print(df.info())
+print("\nDescriptive Statistics:")
+print(df.describe().transpose())
+
+# Correlation heatmap
+numeric_features = df.select_dtypes(include=[np.number]).columns
+plt.figure(figsize=(12, 8))
+correlation_matrix = df[numeric_features].corr()
+sns.heatmap(correlation_matrix, annot=True, cmap='coolwarm', 
+            center=0, fmt='.2f', square=True)
+plt.title('Feature Correlation Matrix', fontsize=16, pad=20)
+plt.tight_layout()
+plt.show()
+
+# Regression visualization for key relationships
+fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+features_to_plot = ['Age_Years', 'Height_m', 'Maintenance_Cost_OMR', 'Location_Rating']
+
+for idx, feature in enumerate(features_to_plot):
+    ax = axes[idx // 2, idx % 2]
+    sns.regplot(data=df, x=feature, y='Rent_Per_Month_OMR', 
+                ax=ax, scatter_kws={'alpha':0.6}, 
+                line_kws={'color':'red', 'linewidth':2})
+    r, p = pearsonr(df[feature], df['Rent_Per_Month_OMR'])
+    ax.set_title(f'{feature} vs Rental Price\n(r={r:.3f}, p={p:.4f})', fontsize=12)
+    ax.set_xlabel(feature)
+    ax.set_ylabel('Rental Price (OMR)')
+    ax.grid(alpha=0.3)
+
+plt.suptitle('Key Feature Relationships with Rental Price', fontsize=16, y=1.02)
+plt.tight_layout()
+plt.show()
+
+# Missing value analysis and treatment
+missing_summary = pd.DataFrame({
+    'Missing_Count': df.isnull().sum(),
+    'Missing_Percentage': (df.isnull().sum() / len(df)) * 100
+})
+
+print("Missing Value Analysis:")
+print(missing_summary[missing_summary['Missing_Count'] > 0])
+
+# Apply listwise deletion
+initial_count = len(df)
+df_clean = df.dropna().reset_index(drop=True)
+final_count = len(df_clean)
+
+print(f"\nRows removed due to missing values: {initial_count - final_count}")
+print(f"Retained observations: {final_count} ({final_count/initial_count*100:.1f}%)")
+
+from sklearn.preprocessing import MinMaxScaler
+
+# Separate features and target
+X = df_clean.drop('Rent_Per_Month_OMR', axis=1)
+y = df_clean['Rent_Per_Month_OMR']
+
+# Apply Min-Max scaling
+scaler = MinMaxScaler()
+X_scaled = scaler.fit_transform(X)
+X_scaled_df = pd.DataFrame(X_scaled, columns=X.columns)
+
+print("Feature scaling completed")
+print(f"Feature ranges after scaling: {X_scaled_df.min().min():.2f} to {X_scaled_df.max().max():.2f}")
+
+from sklearn.model_selection import train_test_split
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X_scaled_df, y, test_size=0.2, random_state=42, shuffle=True
+)
+
+print(f"Training set: {X_train.shape[0]} samples")
+print(f"Testing set: {X_test.shape[0]} samples")
+print(f"Feature dimension: {X_train.shape[1]} attributes")
+
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+
+# Linear Regression implementation
+lr_model = LinearRegression()
+lr_model.fit(X_train, y_train)
+y_pred_lr = lr_model.predict(X_test)
+
+# Random Forest implementation
+rf_model = RandomForestRegressor(
+    n_estimators=300,
+    max_depth=10,
+    min_samples_split=5,
+    min_samples_leaf=2,
+    random_state=42,
+    n_jobs=-1
+)
+rf_model.fit(X_train, y_train)
+y_pred_rf = rf_model.predict(X_test)
+
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+import numpy as np
+
+def comprehensive_evaluation(y_true, y_pred, model_name):
+    """Calculate and display comprehensive evaluation metrics"""
+    
+    mae = mean_absolute_error(y_true, y_pred)
+    mse = mean_squared_error(y_true, y_pred)
+    rmse = np.sqrt(mse)
+    r2 = r2_score(y_true, y_pred)
+    
+    # Additional metrics
+    mape = np.mean(np.abs((y_true - y_pred) / y_true)) * 100
+    explained_variance = 1 - (np.var(y_true - y_pred) / np.var(y_true))
+    
+    results = {
+        'MAE': mae,
+        'MSE': mse,
+        'RMSE': rmse,
+        'R²': r2,
+        'MAPE': mape,
+        'Explained Variance': explained_variance
+    }
+    
+    print(f"\n{model_name} Performance:")
+    for metric, value in results.items():
+        print(f"  {metric}: {value:.4f}")
+    
+    return results
+
+# Evaluate both models
+lr_metrics = comprehensive_evaluation(y_test, y_pred_lr, "Linear Regression")
+rf_metrics = comprehensive_evaluation(y_test, y_pred_rf, "Random Forest")
+
